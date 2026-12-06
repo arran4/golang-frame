@@ -7,8 +7,10 @@ Guidance for contributors and coding agents working in this repository.
 - `cmd/frames` is generated via `arran4/go-subcommand` (`go generate ./...`).
 
 ## Nine-Slice Geometry & Rendering Contracts
+- Preserve documented `image.Image` and `draw.Draw`-compatible behavior: corners remain fixed-size on standard bounds and clamp proportionally on compact destinations, while edges and center stretch or tile according to the chosen `Mode`.
 - Preserve non-zero `Dest.Min`, `Base.Bounds().Min`, and `Section5` source origin translation semantics.
 - `ComputeNineSlice`, `ContentRect`, `SafeInsets`, `MinSize`, and `Frame.At` must remain deterministic and panic-free for compact destination rectangles smaller than border insets and for zero-area `Middle` bounds.
+- Keep tests deterministic using small in-memory images covering non-zero origins, small/degenerate rectangles, alpha composition, and bounds clipping rather than incidental external assets.
 - Keep `golang-frame` purely standard-library `image` + `image/color` with zero UI framework (e.g. Ebiten) coupling.
 
 ## Verification
