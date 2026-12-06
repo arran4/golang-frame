@@ -26,14 +26,14 @@ type Frame struct {
 }
 
 type frameGeometry struct {
-	destDx, destDy                                     int
-	baseBoundsMinX, baseBoundsMinY                     int
+	destDx, destDy                                         int
+	baseBoundsMinX, baseBoundsMinY                         int
 	baseBoundsMaxSubMiddleMaxX, baseBoundsMaxSubMiddleMaxY int
-	middleDx, middleDy                                 int
-	midStartX, midStartY                               int
-	midEndX, midEndY                                   int
-	baseBoundsDx, baseBoundsDy                         int
-	ratioX, ratioY                                     int
+	middleDx, middleDy                                     int
+	midStartX, midStartY                                   int
+	midEndX, midEndY                                       int
+	baseBoundsDx, baseBoundsDy                             int
+	ratioX, ratioY                                         int
 }
 
 // ColorModel Pass through to base image.
@@ -50,34 +50,41 @@ func (f *Frame) ensureGeom() {
 	if f.geom != nil {
 		return
 	}
-	midStartX := f.Middle.Min.X - f.Base.Bounds().Min.X
-	midStartY := f.Middle.Min.Y - f.Base.Bounds().Min.Y
-	midEndX := f.Dest.Dx() - (f.Base.Bounds().Max.X - f.Middle.Max.X)
-	midEndY := f.Dest.Dy() - (f.Base.Bounds().Max.Y - f.Middle.Max.Y)
+	baseBounds := f.Base.Bounds()
+	in := insetsFromBounds(baseBounds, f.Middle)
+	destDx := f.Dest.Dx()
+	destDy := f.Dest.Dy()
+	dstLeft, dstRight, _ := clampAxisBorders(in.Left, in.Right, destDx)
+	dstTop, dstBottom, _ := clampAxisBorders(in.Top, in.Bottom, destDy)
+
+	midStartX := dstLeft
+	midStartY := dstTop
+	midEndX := destDx - dstRight
+	midEndY := destDy - dstBottom
 	middleDx := f.Middle.Dx()
 	middleDy := f.Middle.Dy()
 	var ratioX, ratioY int
-	if w := midEndX - midStartX; w > 0 {
+	if w := midEndX - midStartX; w > 0 && middleDx > 0 {
 		ratioX = int((int64(middleDx) << 16) / int64(w))
 	}
-	if h := midEndY - midStartY; h > 0 {
+	if h := midEndY - midStartY; h > 0 && middleDy > 0 {
 		ratioY = int((int64(middleDy) << 16) / int64(h))
 	}
 	f.geom = &frameGeometry{
-		destDx:                     f.Dest.Dx(),
-		destDy:                     f.Dest.Dy(),
-		baseBoundsMinX:             f.Base.Bounds().Min.X,
-		baseBoundsMinY:             f.Base.Bounds().Min.Y,
-		baseBoundsMaxSubMiddleMaxX: f.Base.Bounds().Max.Sub(f.Middle.Max).X,
-		baseBoundsMaxSubMiddleMaxY: f.Base.Bounds().Max.Sub(f.Middle.Max).Y,
+		destDx:                     destDx,
+		destDy:                     destDy,
+		baseBoundsMinX:             baseBounds.Min.X,
+		baseBoundsMinY:             baseBounds.Min.Y,
+		baseBoundsMaxSubMiddleMaxX: dstRight,
+		baseBoundsMaxSubMiddleMaxY: dstBottom,
 		middleDx:                   middleDx,
 		middleDy:                   middleDy,
 		midStartX:                  midStartX,
 		midStartY:                  midStartY,
 		midEndX:                    midEndX,
 		midEndY:                    midEndY,
-		baseBoundsDx:               f.Base.Bounds().Dx(),
-		baseBoundsDy:               f.Base.Bounds().Dy(),
+		baseBoundsDx:               baseBounds.Dx(),
+		baseBoundsDy:               baseBounds.Dy(),
 		ratioX:                     ratioX,
 		ratioY:                     ratioY,
 	}
@@ -93,11 +100,15 @@ func (f *Frame) At(x, y int) color.Color {
 	if xDistanceFromEnd <= f.geom.baseBoundsMaxSubMiddleMaxX {
 		p.X = f.geom.baseBoundsDx - xDistanceFromEnd
 	} else if p.X >= f.geom.midStartX {
-		switch f.BorderMode {
-		case Stretched:
-			p.X = f.geom.midStartX + int((int64(p.X-f.geom.midStartX)*int64(f.geom.ratioX))>>16)
-		default:
-			p.X = f.geom.midStartX + (p.X-f.geom.midStartX)%(f.geom.middleDx)
+		if f.geom.middleDx > 0 {
+			switch f.BorderMode {
+			case Stretched:
+				p.X = f.geom.midStartX + int((int64(p.X-f.geom.midStartX)*int64(f.geom.ratioX))>>16)
+			default:
+				p.X = f.geom.midStartX + (p.X-f.geom.midStartX)%f.geom.middleDx
+			}
+		} else {
+			p.X = f.geom.midStartX
 		}
 		s5++
 	}
@@ -105,11 +116,15 @@ func (f *Frame) At(x, y int) color.Color {
 	if yDistanceFromEnd <= f.geom.baseBoundsMaxSubMiddleMaxY {
 		p.Y = f.geom.baseBoundsDy - yDistanceFromEnd
 	} else if p.Y >= f.geom.midStartY {
-		switch f.BorderMode {
-		case Stretched:
-			p.Y = f.geom.midStartY + int((int64(p.Y-f.geom.midStartY)*int64(f.geom.ratioY))>>16)
-		default:
-			p.Y = f.geom.midStartY + (p.Y-f.geom.midStartY)%(f.geom.middleDy)
+		if f.geom.middleDy > 0 {
+			switch f.BorderMode {
+			case Stretched:
+				p.Y = f.geom.midStartY + int((int64(p.Y-f.geom.midStartY)*int64(f.geom.ratioY))>>16)
+			default:
+				p.Y = f.geom.midStartY + (p.Y-f.geom.midStartY)%f.geom.middleDy
+			}
+		} else {
+			p.Y = f.geom.midStartY
 		}
 		s5++
 	}
@@ -151,13 +166,11 @@ func (s5 *Section5) Apply(p image.Point, op image.Point, f *Frame, midStartX int
 	}
 }
 
-// MiddleRect calculates the total space in the resulting image that section 5 consumes
+// MiddleRect calculates the total space in the resulting image that section 5 consumes.
+// When Dest is smaller than the frame borders, borders clamp proportionally so the
+// returned rectangle is never inverted.
 func (f *Frame) MiddleRect() image.Rectangle {
-	f.ensureGeom()
-	return image.Rectangle{
-		Min: f.Dest.Min.Add(f.Middle.Min.Sub(f.Base.Bounds().Min)),
-		Max: f.Dest.Max.Sub(f.Base.Bounds().Max.Sub(f.Middle.Max)),
-	}
+	return f.Layout().Content
 }
 
 // Options is the interface for options on NewFrame
