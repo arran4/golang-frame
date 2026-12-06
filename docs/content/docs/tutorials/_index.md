@@ -5,23 +5,44 @@ weight: 20
 
 # Tutorials
 
-## Inspecting Safe Content Areas Before Rendering
+## 1. Inspect Safe Content Areas Before Rendering
 
-Query border thicknesses and safe content rects without allocating pixels:
+Query border thicknesses and safe content rectangles without allocating pixel buffers:
 
 ```go
 insets := frame.SafeInsets(baseImg, middleRect)
 minSz := frame.MinSize(baseImg, middleRect)
 safeArea := frame.ContentRect(targetRect, baseImg, middleRect)
+_ = insets
+_ = minSz
+_ = safeArea
 ```
 
-For preset definitions in `frames`:
+Preset definitions in `frames` expose convenience methods directly:
 
 ```go
-def := frames.WindowRetro
+def := frames.Win95Window
 safeArea := def.ContentRect(targetRect)
+insets := def.Insets()
+minSize := def.MinSize()
 ```
 
-## Replacing Section 5 with a Procedural `image.Image`
+## 2. Handle Compact / Clamped Destination Sizes Safely
 
-Pass any `image.Image` (such as a `go-pattern` generator) via `&frame.Section5{Image: patternImg, Replace: false}` and choose alignment with `frame.Section5Zeroed`, `frame.Zerod`, or `frame.PassThrough`.
+When a target rectangle is smaller than the frame's borders (`MinSize`), `frame.ComputeNineSlice` shrinks opposite borders proportionally so `Content` is never inverted (`Clamped == true`, `Content.Empty() == true` when zero middle remains).
+
+## 3. Replace Section 5 with Custom Content or Textures
+
+```go
+fr := frame.NewFrame(
+	dst.Bounds(),
+	baseImg,
+	middleRect,
+	frame.Tiled,
+	frame.Zerod,
+	&frame.Section5{Image: contentImg, Replace: false},
+)
+draw.Draw(dst, dst.Bounds(), fr, dst.Bounds().Min, draw.Over)
+```
+
+Run `go run ./example/nineslice` to exercise both standard and compact clamped layouts.
