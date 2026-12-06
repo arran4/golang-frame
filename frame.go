@@ -153,9 +153,10 @@ func (s5 *Section5) Apply(p image.Point, op image.Point, f *Frame, midStartX int
 		return c
 	}
 	r1, g1, b1, a1 := c.RGBA()
-	if a1 == math.MaxUint16 {
+	switch a1 {
+	case math.MaxUint16:
 		return c
-	} else if a1 == 0 {
+	case 0:
 		return nil
 	}
 	baseC := f.Base.At(p.X+f.Base.Bounds().Min.X, p.Y+f.Base.Bounds().Min.Y)

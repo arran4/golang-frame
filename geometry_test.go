@@ -108,7 +108,6 @@ func TestFrame_ProceduralSourceAndContactSheetDeterminism(t *testing.T) {
 	}
 
 	renderSheet := func() []byte {
-		const cols = 4
 		const cellW, cellH = 500, 500
 		sheet := image.NewRGBA(image.Rect(0, 0, len(families)*cellW, len(sizes)*cellH))
 		for fi, def := range families {
