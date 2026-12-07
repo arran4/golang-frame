@@ -50,10 +50,12 @@ func (f *Frame) ensureGeom() {
 	if f.geom != nil {
 		return
 	}
-	baseBounds := f.Base.Bounds()
-	in := insetsFromBounds(baseBounds, f.Middle)
-	destDx := f.Dest.Dx()
-	destDy := f.Dest.Dy()
+	dest := f.Dest.Canon()
+	baseBounds := f.Base.Bounds().Canon()
+	mid := f.Middle.Canon()
+	in := insetsFromBounds(baseBounds, mid)
+	destDx := dest.Dx()
+	destDy := dest.Dy()
 	dstLeft, dstRight, _ := clampAxisBorders(in.Left, in.Right, destDx)
 	dstTop, dstBottom, _ := clampAxisBorders(in.Top, in.Bottom, destDy)
 
@@ -61,8 +63,8 @@ func (f *Frame) ensureGeom() {
 	midStartY := dstTop
 	midEndX := destDx - dstRight
 	midEndY := destDy - dstBottom
-	middleDx := f.Middle.Dx()
-	middleDy := f.Middle.Dy()
+	middleDx := mid.Dx()
+	middleDy := mid.Dy()
 	var ratioX, ratioY int
 	if w := midEndX - midStartX; w > 0 && middleDx > 0 {
 		ratioX = int((int64(middleDx) << 16) / int64(w))
@@ -92,9 +94,16 @@ func (f *Frame) ensureGeom() {
 
 // At overrides the at functionality with our own multiplexer version
 func (f *Frame) At(x, y int) color.Color {
+	if f.Base == nil {
+		return color.RGBA{}
+	}
+	dest := f.Dest.Canon()
+	if dest.Empty() {
+		return color.RGBA{}
+	}
 	f.ensureGeom()
 	op := image.Pt(x, y)
-	p := op.Sub(f.Dest.Min)
+	p := op.Sub(dest.Min)
 	xDistanceFromEnd := f.geom.destDx - p.X
 	s5 := 0
 	if xDistanceFromEnd <= f.geom.baseBoundsMaxSubMiddleMaxX {
@@ -245,24 +254,37 @@ func (f *Frame) ValidateSize(width, height int) error {
 	if f.BorderMode != Repeating {
 		return nil
 	}
+	if f.Base == nil {
+		return fmt.Errorf("frame base image is nil")
+	}
+	baseBounds := f.Base.Bounds().Canon()
+	mid := f.Middle.Canon()
 	// Width calculation:
-	baseDx := f.Base.Bounds().Dx()
-	midDx := f.Middle.Dx()
+	baseDx := baseBounds.Dx()
+	midDx := mid.Dx()
 	if width < baseDx {
 		return fmt.Errorf("width %d is too small, minimum is %d", width, baseDx)
 	}
-	if (width-baseDx)%midDx != 0 {
+	if midDx <= 0 {
+		if width != baseDx {
+			return fmt.Errorf("width %d is invalid with empty middle width; must be %d", width, baseDx)
+		}
+	} else if (width-baseDx)%midDx != 0 {
 		lower := width - ((width - baseDx) % midDx)
 		higher := lower + midDx
 		return fmt.Errorf("width %d is invalid; try %d or %d", width, lower, higher)
 	}
 	// Height calculation:
-	baseDy := f.Base.Bounds().Dy()
-	midDy := f.Middle.Dy()
+	baseDy := baseBounds.Dy()
+	midDy := mid.Dy()
 	if height < baseDy {
 		return fmt.Errorf("height %d is too small, minimum is %d", height, baseDy)
 	}
-	if (height-baseDy)%midDy != 0 {
+	if midDy <= 0 {
+		if height != baseDy {
+			return fmt.Errorf("height %d is invalid with empty middle height; must be %d", height, baseDy)
+		}
+	} else if (height-baseDy)%midDy != 0 {
 		lower := height - ((height - baseDy) % midDy)
 		higher := lower + midDy
 		return fmt.Errorf("height %d is invalid; try %d or %d", height, lower, higher)
@@ -273,9 +295,14 @@ func (f *Frame) ValidateSize(width, height int) error {
 // MeasureFrame returns the valid dimensions for a frame given the base image, middle rectangle, and target dimensions.
 // It assumes Repeating border mode.
 func MeasureFrame(base image.Image, middle image.Rectangle, targetWidth, targetHeight int) (widthLow, widthHigh, heightLow, heightHigh int) {
-	baseDx := base.Bounds().Dx()
-	midDx := middle.Dx()
-	if targetWidth < baseDx {
+	if base == nil {
+		return 0, 0, 0, 0
+	}
+	baseBounds := base.Bounds().Canon()
+	mid := middle.Canon()
+	baseDx := baseBounds.Dx()
+	midDx := mid.Dx()
+	if targetWidth < baseDx || midDx <= 0 {
 		widthLow = baseDx
 		widthHigh = baseDx
 	} else {
@@ -283,9 +310,9 @@ func MeasureFrame(base image.Image, middle image.Rectangle, targetWidth, targetH
 		widthHigh = widthLow + midDx
 	}
 
-	baseDy := base.Bounds().Dy()
-	midDy := middle.Dy()
-	if targetHeight < baseDy {
+	baseDy := baseBounds.Dy()
+	midDy := mid.Dy()
+	if targetHeight < baseDy || midDy <= 0 {
 		heightLow = baseDy
 		heightHigh = baseDy
 	} else {

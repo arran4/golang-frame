@@ -145,3 +145,114 @@ func TestFrame_ProceduralSourceAndContactSheetDeterminism(t *testing.T) {
 		t.Fatalf("non-deterministic frame contact-sheet rendering")
 	}
 }
+
+type customFrameOption func(*frame.Frame)
+
+func (o customFrameOption) Option(f *frame.Frame) { o(f) }
+
+func TestFrame_RenderAgreesWithComputeNineSlice(t *testing.T) {
+	// 9 distinct opaque colors at a non-zero source origin (10,20)-(40,50)
+	baseBounds := image.Rect(10, 20, 40, 50)
+	middle := image.Rect(16, 25, 32, 42) // left=6, top=5, right=8, bottom=8
+	base := image.NewRGBA(baseBounds)
+	sliceColors := [9]color.RGBA{
+		{200, 10, 10, 255}, {10, 200, 10, 255}, {10, 10, 200, 255},
+		{200, 200, 10, 255}, {200, 10, 200, 255}, {10, 200, 200, 255},
+		{120, 80, 40, 255}, {40, 120, 80, 255}, {80, 40, 120, 255},
+	}
+
+	initLayout := frame.ComputeNineSlice(baseBounds, baseBounds, middle)
+	for i, part := range initLayout.Parts {
+		for y := part.Src.Min.Y; y < part.Src.Max.Y; y++ {
+			for x := part.Src.Min.X; x < part.Src.Max.X; x++ {
+				base.SetRGBA(x, y, sliceColors[i])
+			}
+		}
+	}
+
+	overrideColor := color.RGBA{255, 255, 255, 255}
+	s5Img := image.NewRGBA(image.Rect(0, 0, 200, 200))
+	draw.Draw(s5Img, s5Img.Bounds(), image.NewUniform(overrideColor), image.Point{}, draw.Src)
+
+	for _, tc := range []struct {
+		name string
+		dest image.Rectangle
+	}{
+		{"normal_nonzero_origin", image.Rect(100, 200, 180, 260)},
+		{"exact_min_borders", image.Rect(50, 60, 64, 73)},
+		{"compact_clamped", image.Rect(5, 7, 13, 14)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			layout := frame.ComputeNineSlice(tc.dest, baseBounds, middle)
+			fr := frame.NewFrame(tc.dest, base, middle, frame.Stretched, &frame.Section5{Image: s5Img, Replace: true})
+			if fr.MiddleRect() != layout.Content {
+				t.Fatalf("MiddleRect %v != layout.Content %v", fr.MiddleRect(), layout.Content)
+			}
+			for i, part := range layout.Parts {
+				want := sliceColors[i]
+				if i == 4 {
+					want = overrideColor
+				}
+				for y := part.Dst.Min.Y; y < part.Dst.Max.Y; y++ {
+					for x := part.Dst.Min.X; x < part.Dst.Max.X; x++ {
+						got := color.RGBAModel.Convert(fr.At(x, y)).(color.RGBA)
+						if got != want {
+							t.Fatalf("part %d pixel (%d,%d) = %+v, want %+v", i, x, y, got, want)
+						}
+					}
+				}
+			}
+		})
+	}
+
+	// Zero-area destination must not panic and must return transparent pixel.
+	frZero := frame.NewFrame(image.Rect(10, 10, 10, 20), base, middle)
+	if _, _, _, a := frZero.At(10, 10).RGBA(); a != 0 {
+		t.Fatalf("expected transparent pixel on zero-area frame, got alpha=%d", a)
+	}
+}
+
+func TestFrame_CustomOptionsAlphaModeAndZeroMiddleSafety(t *testing.T) {
+	base := image.NewRGBA(image.Rect(0, 0, 24, 24))
+	draw.Draw(base, base.Bounds(), image.NewUniform(color.RGBA{10, 20, 30, 255}), image.Point{}, draw.Src)
+	middle := image.Rect(8, 8, 16, 16)
+
+	customCalled := false
+	opt := customFrameOption(func(f *frame.Frame) {
+		customCalled = true
+		f.BorderMode = frame.Stretched
+	})
+
+	alphaCalled := false
+	s5 := image.NewRGBA(image.Rect(0, 0, 30, 30))
+	draw.Draw(s5, s5.Bounds(), image.NewUniform(color.NRGBA{200, 100, 50, 128}), image.Point{}, draw.Src)
+
+	fr := frame.NewFrame(image.Rect(0, 0, 40, 40), base, middle, opt, &frame.Section5{
+		Image: s5,
+		AlphaMode: func(destC color.Color, a1, r1, g1, b1 uint32) color.Color {
+			alphaCalled = true
+			return color.RGBA{99, 88, 77, 255}
+		},
+	})
+	if !customCalled || fr.BorderMode != frame.Stretched {
+		t.Fatalf("custom frame.Options not applied")
+	}
+	got := color.RGBAModel.Convert(fr.At(20, 20)).(color.RGBA)
+	if !alphaCalled || got != (color.RGBA{99, 88, 77, 255}) {
+		t.Fatalf("custom Section5.AlphaMode not used cleanly: called=%v got=%+v", alphaCalled, got)
+	}
+
+	// Zero-width/zero-height middle must not divide by zero in ValidateSize or MeasureFrame.
+	zeroMid := image.Rect(12, 12, 12, 12)
+	frZeroMid := frame.NewFrame(image.Rect(0, 0, 24, 24), base, zeroMid)
+	if err := frZeroMid.ValidateSize(24, 24); err != nil {
+		t.Fatalf("ValidateSize(24,24) unexpected error: %v", err)
+	}
+	if err := frZeroMid.ValidateSize(30, 24); err == nil {
+		t.Fatalf("expected error for mismatched width with zero-width middle")
+	}
+	wl, wh, hl, hh := frame.MeasureFrame(base, zeroMid, 30, 30)
+	if wl != 24 || wh != 24 || hl != 24 || hh != 24 {
+		t.Fatalf("MeasureFrame zero-middle = (%d,%d,%d,%d), want all 24", wl, wh, hl, hh)
+	}
+}
