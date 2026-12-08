@@ -18,7 +18,7 @@ textBounds := layout.Content
 
 ## With Hardware / GPU Sub-Image Renderers (e.g. Ebiten)
 
-Instead of calling `Frame.At(x, y)` per pixel on CPU, GPU UIs (`cards`, `metallic-coronal`) compute all 9 slice rectangles once via `frame.ComputeNineSlice` and draw scaled/tiled sub-images:
+GPU renderers can compute the nine slice rectangles once with `frame.ComputeNineSlice` and draw scaled or tiled sub-images.
 
 ```go
 layout := frame.ComputeNineSlice(destRect, baseImg.Bounds(), middleRect)
