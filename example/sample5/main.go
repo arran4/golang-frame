@@ -4,10 +4,10 @@ import (
 	"bytes"
 	_ "embed"
 	"github.com/arran4/golang-frame"
-	"github.com/golang/freetype/truetype"
 	"golang.org/x/image/colornames"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
 	"image"
 	"image/color"
@@ -72,14 +72,17 @@ func (s SrcImageFunc) At(x, y int) color.Color {
 
 func Draw(i SubImagable, tibase, fibase, s5i image.Image) {
 	titletext := "Alpha test"
-	gr, err := truetype.Parse(goregular.TTF)
+	gr, err := opentype.Parse(goregular.TTF)
 	if err != nil {
 		log.Panicf("font load error: %s", err)
 	}
-	grf := truetype.NewFace(gr, &truetype.Options{
+	grf, err := opentype.NewFace(gr, &opentype.FaceOptions{
 		Size: 8,
 		DPI:  180,
 	})
+	if err != nil {
+		log.Panicf("font face error: %s", err)
+	}
 	xp := 10
 	yp := 10
 	tidst := i.SubImage(image.Rect(xp, yp, xp+300, yp+40)).(SubImagable)

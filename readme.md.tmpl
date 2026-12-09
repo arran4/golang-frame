@@ -19,8 +19,8 @@ This is a simple library I am reusing else where. PRs reviewed and probably acce
 
 # Doc
 
-There is basic go doc which you can check out here:
-https://pkg.go.dev/github.com/arran4/golang-frame
+- **Developer Portal:** https://arran4.github.io/golang-frame/
+- **API Reference:** https://pkg.go.dev/github.com/arran4/golang-frame
 
 The intended way of using this is:
 ```go

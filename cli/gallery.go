@@ -58,9 +58,10 @@ func Gallery() error {
 			return err
 		}
 		if err := png.Encode(f, dst); err != nil {
+			_ = f.Close()
 			return err
 		}
-		f.Close()
+		_ = f.Close()
 
 		exportedName := toExportedName(def.Name)
 
@@ -103,10 +104,10 @@ func Gallery() error {
 					return err
 				}
 				if err := png.Encode(fe, dstExtra); err != nil {
-					fe.Close()
+					_ = fe.Close()
 					return err
 				}
-				fe.Close()
+				_ = fe.Close()
 			}
 		}
 
@@ -129,7 +130,7 @@ func Gallery() error {
 	if err != nil {
 		return err
 	}
-	defer readmeFile.Close()
+	defer func() { _ = readmeFile.Close() }()
 
 	data := struct {
 		Frames []FrameData

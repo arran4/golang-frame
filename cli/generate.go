@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 type Generator func(scale int) (image.Image, image.Rectangle, string)
@@ -63,6 +64,25 @@ var generators = []Generator{
 	genSignConstruction,
 }
 
+// removeGeneratedAssets removes generated PNG assets and their companion Go
+// files. Other files in the package, including handwritten geometry methods
+// and tests, must survive regeneration. The generated index and base files
+// are overwritten separately by Generate.
+func removeGeneratedAssets(dstDir string) error {
+	files, err := filepath.Glob(filepath.Join(dstDir, "*.png"))
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		for _, generated := range []string{strings.TrimSuffix(f, ".png") + ".go", f} {
+			if err := os.Remove(generated); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove generated asset %s: %w", generated, err)
+			}
+		}
+	}
+	return nil
+}
+
 // Generate is a subcommand `frames generate` Generates frame assets and go code
 func Generate() error {
 	dstDir := "frames"
@@ -70,26 +90,25 @@ func Generate() error {
 		return err
 	}
 
-	files, _ := filepath.Glob(filepath.Join(dstDir, "*"))
-	for _, f := range files {
-		os.Remove(f)
+	if err := removeGeneratedAssets(dstDir); err != nil {
+		return err
 	}
 
 	baseFile, _ := os.Create(filepath.Join(dstDir, "base.go"))
-	fmt.Fprintln(baseFile, "package frames")
-	fmt.Fprintln(baseFile, "")
-	fmt.Fprintln(baseFile, "import \"image\"")
-	fmt.Fprintln(baseFile, "")
-	fmt.Fprintln(baseFile, "// Definition represents a generated frame asset, including its image and middle geometry.")
-	fmt.Fprintln(baseFile, "type Definition struct {")
-	fmt.Fprintln(baseFile, "\t// Name is the unique identifier for this frame design and size.")
-	fmt.Fprintln(baseFile, "\tName   string")
-	fmt.Fprintln(baseFile, "\t// Middle defines the content area within the frame image that will be preserved or stretched.")
-	fmt.Fprintln(baseFile, "\tMiddle image.Rectangle")
-	fmt.Fprintln(baseFile, "\t// Image contains the base pixel data for the frame border.")
-	fmt.Fprintln(baseFile, "\tImage  image.Image")
-	fmt.Fprintln(baseFile, "}")
-	baseFile.Close()
+	_, _ = fmt.Fprintln(baseFile, "package frames")
+	_, _ = fmt.Fprintln(baseFile, "")
+	_, _ = fmt.Fprintln(baseFile, "import \"image\"")
+	_, _ = fmt.Fprintln(baseFile, "")
+	_, _ = fmt.Fprintln(baseFile, "// Definition represents a generated frame asset, including its image and middle geometry.")
+	_, _ = fmt.Fprintln(baseFile, "type Definition struct {")
+	_, _ = fmt.Fprintln(baseFile, "\t// Name is the unique identifier for this frame design and size.")
+	_, _ = fmt.Fprintln(baseFile, "\tName   string")
+	_, _ = fmt.Fprintln(baseFile, "\t// Middle defines the content area within the frame image that will be preserved or stretched.")
+	_, _ = fmt.Fprintln(baseFile, "\tMiddle image.Rectangle")
+	_, _ = fmt.Fprintln(baseFile, "\t// Image contains the base pixel data for the frame border.")
+	_, _ = fmt.Fprintln(baseFile, "\tImage  image.Image")
+	_, _ = fmt.Fprintln(baseFile, "}")
+	_ = baseFile.Close()
 
 	variants := []struct {
 		Suffix string
@@ -113,100 +132,101 @@ func Generate() error {
 				return err
 			}
 			if err := png.Encode(f, img); err != nil {
+				_ = f.Close()
 				return err
 			}
-			f.Close()
+			_ = f.Close()
 
 			exportedName := toExportedName(name)
 			allExportedNames = append(allExportedNames, exportedName)
 			goFilename := name + ".go"
 
 			goFile, _ := os.Create(filepath.Join(dstDir, goFilename))
-			fmt.Fprintln(goFile, "package frames")
-			fmt.Fprintln(goFile, "")
-			fmt.Fprintln(goFile, "import (")
-			fmt.Fprintln(goFile, "\t_ \"embed\"")
-			fmt.Fprintln(goFile, "\t\"image\"")
-			fmt.Fprintln(goFile, "\t_ \"image/png\"")
-			fmt.Fprintln(goFile, "\t\"bytes\"")
-			fmt.Fprintln(goFile, ")")
-			fmt.Fprintln(goFile, "")
-			fmt.Fprintf(goFile, "//go:embed %s\n", filename)
-			fmt.Fprintf(goFile, "var %sPng []byte\n\n", exportedName)
-			fmt.Fprintf(goFile, "var %s = &Definition{\n", exportedName)
-			fmt.Fprintf(goFile, "\tName: \"%s\",\n", name)
-			fmt.Fprintf(goFile, "\tMiddle: image.Rect(%d, %d, %d, %d),\n", middle.Min.X, middle.Min.Y, middle.Max.X, middle.Max.Y)
-			fmt.Fprintln(goFile, "}")
-			fmt.Fprintln(goFile, "")
-			fmt.Fprintln(goFile, "func init() {")
-			fmt.Fprintf(goFile, "\timg, _, err := image.Decode(bytes.NewReader(%sPng))\n", exportedName)
-			fmt.Fprintln(goFile, "\tif err != nil { panic(err) }")
-			fmt.Fprintf(goFile, "\t%s.Image = img\n", exportedName)
-			fmt.Fprintln(goFile, "}")
-			goFile.Close()
+			_, _ = fmt.Fprintln(goFile, "package frames")
+			_, _ = fmt.Fprintln(goFile, "")
+			_, _ = fmt.Fprintln(goFile, "import (")
+			_, _ = fmt.Fprintln(goFile, "\t_ \"embed\"")
+			_, _ = fmt.Fprintln(goFile, "\t\"image\"")
+			_, _ = fmt.Fprintln(goFile, "\t_ \"image/png\"")
+			_, _ = fmt.Fprintln(goFile, "\t\"bytes\"")
+			_, _ = fmt.Fprintln(goFile, ")")
+			_, _ = fmt.Fprintln(goFile, "")
+			_, _ = fmt.Fprintf(goFile, "//go:embed %s\n", filename)
+			_, _ = fmt.Fprintf(goFile, "var %sPng []byte\n\n", exportedName)
+			_, _ = fmt.Fprintf(goFile, "var %s = &Definition{\n", exportedName)
+			_, _ = fmt.Fprintf(goFile, "\tName: \"%s\",\n", name)
+			_, _ = fmt.Fprintf(goFile, "\tMiddle: image.Rect(%d, %d, %d, %d),\n", middle.Min.X, middle.Min.Y, middle.Max.X, middle.Max.Y)
+			_, _ = fmt.Fprintln(goFile, "}")
+			_, _ = fmt.Fprintln(goFile, "")
+			_, _ = fmt.Fprintln(goFile, "func init() {")
+			_, _ = fmt.Fprintf(goFile, "\timg, _, err := image.Decode(bytes.NewReader(%sPng))\n", exportedName)
+			_, _ = fmt.Fprintln(goFile, "\tif err != nil { panic(err) }")
+			_, _ = fmt.Fprintf(goFile, "\t%s.Image = img\n", exportedName)
+			_, _ = fmt.Fprintln(goFile, "}")
+			_ = goFile.Close()
 		}
 	}
 
 	sort.Strings(allExportedNames)
 	allFile, _ := os.Create(filepath.Join(dstDir, "all.go"))
-	fmt.Fprintln(allFile, "package frames")
-	fmt.Fprintln(allFile, "")
-	fmt.Fprintln(allFile, "// All contains all generated frame definitions.")
-	fmt.Fprintln(allFile, "var All = []*Definition{")
+	_, _ = fmt.Fprintln(allFile, "package frames")
+	_, _ = fmt.Fprintln(allFile, "")
+	_, _ = fmt.Fprintln(allFile, "// All contains all generated frame definitions.")
+	_, _ = fmt.Fprintln(allFile, "var All = []*Definition{")
 	for _, en := range allExportedNames {
-		fmt.Fprintf(allFile, "\t%s,\n", en)
+		_, _ = fmt.Fprintf(allFile, "\t%s,\n", en)
 	}
-	fmt.Fprintln(allFile, "}")
-	fmt.Fprintln(allFile, "")
-	fmt.Fprintln(allFile, "// ByName maps frame names to their definitions.")
-	fmt.Fprintln(allFile, "var ByName = map[string]*Definition{}")
-	fmt.Fprintln(allFile, "")
-	fmt.Fprintln(allFile, "func init() {")
-	fmt.Fprintln(allFile, "\tfor _, d := range All {")
-	fmt.Fprintln(allFile, "\t\tByName[d.Name] = d")
-	fmt.Fprintln(allFile, "\t}")
-	fmt.Fprintln(allFile, "}")
-	fmt.Fprintln(allFile, "")
-	fmt.Fprintln(allFile, "// List returns a defensive copy of the All slice.")
-	fmt.Fprintln(allFile, "func List() []*Definition {")
-	fmt.Fprintln(allFile, "\tret := make([]*Definition, len(All))")
-	fmt.Fprintln(allFile, "\tcopy(ret, All)")
-	fmt.Fprintln(allFile, "\treturn ret")
-	fmt.Fprintln(allFile, "}")
-	allFile.Close()
+	_, _ = fmt.Fprintln(allFile, "}")
+	_, _ = fmt.Fprintln(allFile, "")
+	_, _ = fmt.Fprintln(allFile, "// ByName maps frame names to their definitions.")
+	_, _ = fmt.Fprintln(allFile, "var ByName = map[string]*Definition{}")
+	_, _ = fmt.Fprintln(allFile, "")
+	_, _ = fmt.Fprintln(allFile, "func init() {")
+	_, _ = fmt.Fprintln(allFile, "\tfor _, d := range All {")
+	_, _ = fmt.Fprintln(allFile, "\t\tByName[d.Name] = d")
+	_, _ = fmt.Fprintln(allFile, "\t}")
+	_, _ = fmt.Fprintln(allFile, "}")
+	_, _ = fmt.Fprintln(allFile, "")
+	_, _ = fmt.Fprintln(allFile, "// List returns a defensive copy of the All slice.")
+	_, _ = fmt.Fprintln(allFile, "func List() []*Definition {")
+	_, _ = fmt.Fprintln(allFile, "\tret := make([]*Definition, len(All))")
+	_, _ = fmt.Fprintln(allFile, "\tcopy(ret, All)")
+	_, _ = fmt.Fprintln(allFile, "\treturn ret")
+	_, _ = fmt.Fprintln(allFile, "}")
+	_ = allFile.Close()
 
 	testFile, _ := os.Create(filepath.Join(dstDir, "all_test.go"))
-	fmt.Fprintln(testFile, "package frames")
-	fmt.Fprintln(testFile, "")
-	fmt.Fprintln(testFile, "import \"testing\"")
-	fmt.Fprintln(testFile, "")
-	fmt.Fprintln(testFile, "func TestList(t *testing.T) {")
-	fmt.Fprintln(testFile, "\tlist := List()")
-	fmt.Fprintln(testFile, "\tif len(list) != len(All) {")
-	fmt.Fprintf(testFile, "\t\tt.Errorf(\"List() returned %%d items, expected %%d\", len(list), len(All))\n")
-	fmt.Fprintln(testFile, "\t}")
-	fmt.Fprintln(testFile, "\t// Verify defensive copy")
-	fmt.Fprintln(testFile, "\tif len(list) > 0 {")
-	fmt.Fprintln(testFile, "\t\torig := list[0]")
-	fmt.Fprintln(testFile, "\t\tlist[0] = nil")
-	fmt.Fprintln(testFile, "\t\tif All[0] == nil {")
-	fmt.Fprintln(testFile, "\t\t\tt.Errorf(\"List() did not return a defensive copy\")")
-	fmt.Fprintln(testFile, "\t\t}")
-	fmt.Fprintln(testFile, "\t\tlist[0] = orig // restore")
-	fmt.Fprintln(testFile, "\t}")
-	fmt.Fprintln(testFile, "}")
-	fmt.Fprintln(testFile, "")
-	fmt.Fprintln(testFile, "func TestByName(t *testing.T) {")
-	fmt.Fprintln(testFile, "\tif len(ByName) != len(All) {")
-	fmt.Fprintf(testFile, "\t\tt.Errorf(\"ByName has %%d items, expected %%d\", len(ByName), len(All))\n")
-	fmt.Fprintln(testFile, "\t}")
-	fmt.Fprintln(testFile, "\tfor _, d := range All {")
-	fmt.Fprintln(testFile, "\t\tif ByName[d.Name] != d {")
-	fmt.Fprintf(testFile, "\t\t\tt.Errorf(\"ByName[%%s] = %%v, expected %%v\", d.Name, ByName[d.Name], d)\n")
-	fmt.Fprintln(testFile, "\t\t}")
-	fmt.Fprintln(testFile, "\t}")
-	fmt.Fprintln(testFile, "}")
-	testFile.Close()
+	_, _ = fmt.Fprintln(testFile, "package frames")
+	_, _ = fmt.Fprintln(testFile, "")
+	_, _ = fmt.Fprintln(testFile, "import \"testing\"")
+	_, _ = fmt.Fprintln(testFile, "")
+	_, _ = fmt.Fprintln(testFile, "func TestList(t *testing.T) {")
+	_, _ = fmt.Fprintln(testFile, "\tlist := List()")
+	_, _ = fmt.Fprintln(testFile, "\tif len(list) != len(All) {")
+	_, _ = fmt.Fprintf(testFile, "\t\tt.Errorf(\"List() returned %%d items, expected %%d\", len(list), len(All))\n")
+	_, _ = fmt.Fprintln(testFile, "\t}")
+	_, _ = fmt.Fprintln(testFile, "\t// Verify defensive copy")
+	_, _ = fmt.Fprintln(testFile, "\tif len(list) > 0 {")
+	_, _ = fmt.Fprintln(testFile, "\t\torig := list[0]")
+	_, _ = fmt.Fprintln(testFile, "\t\tlist[0] = nil")
+	_, _ = fmt.Fprintln(testFile, "\t\tif All[0] == nil {")
+	_, _ = fmt.Fprintln(testFile, "\t\t\tt.Errorf(\"List() did not return a defensive copy\")")
+	_, _ = fmt.Fprintln(testFile, "\t\t}")
+	_, _ = fmt.Fprintln(testFile, "\t\tlist[0] = orig // restore")
+	_, _ = fmt.Fprintln(testFile, "\t}")
+	_, _ = fmt.Fprintln(testFile, "}")
+	_, _ = fmt.Fprintln(testFile, "")
+	_, _ = fmt.Fprintln(testFile, "func TestByName(t *testing.T) {")
+	_, _ = fmt.Fprintln(testFile, "\tif len(ByName) != len(All) {")
+	_, _ = fmt.Fprintf(testFile, "\t\tt.Errorf(\"ByName has %%d items, expected %%d\", len(ByName), len(All))\n")
+	_, _ = fmt.Fprintln(testFile, "\t}")
+	_, _ = fmt.Fprintln(testFile, "\tfor _, d := range All {")
+	_, _ = fmt.Fprintln(testFile, "\t\tif ByName[d.Name] != d {")
+	_, _ = fmt.Fprintf(testFile, "\t\t\tt.Errorf(\"ByName[%%s] = %%v, expected %%v\", d.Name, ByName[d.Name], d)\n")
+	_, _ = fmt.Fprintln(testFile, "\t\t}")
+	_, _ = fmt.Fprintln(testFile, "\t}")
+	_, _ = fmt.Fprintln(testFile, "}")
+	_ = testFile.Close()
 
 	return nil
 }
@@ -847,12 +867,13 @@ func genFutureWindow(s int) (image.Image, image.Rectangle, string) {
 		rectHighlight(img, r, cyan)
 
 		inner := 2 * s
-		if i == 0 { // Close
+		switch i {
+		case 0: // Close
 			rectHighlight(img, r.Inset(inner), color.RGBA{255, 0, 0, 200})
-		} else if i == 1 { // Max
+		case 1: // Max
 			rectHighlight(img, r.Inset(inner), color.RGBA{0, 0, 0, 255})
 			rectHighlight(img, r.Inset(inner*2), cyan)
-		} else { // Min
+		default: // Min
 			rectHighlight(img, image.Rect(x+inner, y+iconSize-2*inner, x+iconSize-inner, y+iconSize-inner), color.RGBA{0, 0, 0, 255})
 		}
 	}
@@ -2541,7 +2562,8 @@ func genHearts(s int) (image.Image, image.Rectangle, string) {
 		for y := -size; y <= size; y++ {
 			for x := -size; x <= size; x++ {
 				xf, yf := float64(x)/float64(size)*scale, float64(y)/float64(size)*scale
-				if math.Pow(xf*xf+yf*yf-1, 3)-xf*xf*yf*yf*yf <= 0 {
+				u := xf*xf + yf*yf - 1
+				if u*u*u-xf*xf*yf*yf*yf <= 0 {
 					img.Set(cx+x, cy-y, red)
 				}
 			}
