@@ -130,6 +130,12 @@ jobs:
           go vet ./...
       - name: Build Examples
         run: go build -o /dev/null ./example/...
+      - name: Test release version computation
+        shell: bash
+        run: |
+          go install github.com/arran4/git-tag-inc/cmd/git-tag-inc@v1.3.10
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          bash .github/scripts/test-release-version.sh
 
   golangci:
     name: golangci-lint
@@ -273,19 +279,11 @@ jobs:
               exit 1
             fi
           else
-            INC_ARGS=()
-            case "$INPUT_MODE" in
-              release-major) INC_ARGS=(-major) ;;
-              release-minor) INC_ARGS=(-minor) ;;
-              release-patch) INC_ARGS=(-patch) ;;
-              release-rc)    INC_ARGS=(-prerelease rc) ;;
-              release-alpha) INC_ARGS=(-prerelease alpha) ;;
-              *) echo "Unsupported mode: $INPUT_MODE" >&2; exit 1 ;;
-            esac
-            TAG=$(git-tag-inc "${INC_ARGS[@]}")
+            TAG=$(bash .github/scripts/release-version.sh "$INPUT_MODE")
           fi
 
-          EXISTING=$(git ls-remote --tags origin "refs/tags/${TAG}^{}" "refs/tags/${TAG}" | head -n1 | awk '{print $1}' || true)
+          REMOTE_TAGS=$(git ls-remote --tags origin "refs/tags/${TAG}^{}" "refs/tags/${TAG}")
+          EXISTING=$(awk -v ref="refs/tags/${TAG}" '$2 == ref "^{}" { peeled=$1 } $2 == ref { direct=$1 } END { print (peeled != "" ? peeled : direct) }' <<< "$REMOTE_TAGS")
           if [[ -n "$EXISTING" ]]; then
             if [[ "$EXISTING" != "$GITHUB_SHA" ]]; then
               echo "Error: Tag $TAG already points to $EXISTING, not $GITHUB_SHA." >&2
