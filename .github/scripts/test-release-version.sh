@@ -22,8 +22,8 @@ check() {
 check release-major v1.0.0
 check release-minor v0.1.0
 check release-patch v0.0.8
-check release-rc v0.0.7-rc.1
-check release-alpha v0.0.7-alpha.1
+check release-rc v0.0.8-rc01
+check release-alpha v0.0.8-alpha01
 if bash "$script" unsupported; then
   echo "Unsupported release mode unexpectedly succeeded" >&2
   exit 1
