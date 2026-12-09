@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 )
 
 type Generator func(scale int) (image.Image, image.Rectangle, string)
@@ -63,6 +64,25 @@ var generators = []Generator{
 	genSignConstruction,
 }
 
+// removeGeneratedAssets removes generated PNG assets and their companion Go
+// files. Other files in the package, including handwritten geometry methods
+// and tests, must survive regeneration. The generated index and base files
+// are overwritten separately by Generate.
+func removeGeneratedAssets(dstDir string) error {
+	files, err := filepath.Glob(filepath.Join(dstDir, "*.png"))
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		for _, generated := range []string{strings.TrimSuffix(f, ".png") + ".go", f} {
+			if err := os.Remove(generated); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("remove generated asset %s: %w", generated, err)
+			}
+		}
+	}
+	return nil
+}
+
 // Generate is a subcommand `frames generate` Generates frame assets and go code
 func Generate() error {
 	dstDir := "frames"
@@ -70,9 +90,8 @@ func Generate() error {
 		return err
 	}
 
-	files, _ := filepath.Glob(filepath.Join(dstDir, "*"))
-	for _, f := range files {
-		_ = os.Remove(f)
+	if err := removeGeneratedAssets(dstDir); err != nil {
+		return err
 	}
 
 	baseFile, _ := os.Create(filepath.Join(dstDir, "base.go"))
