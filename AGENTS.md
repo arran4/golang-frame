@@ -17,3 +17,5 @@ Guidance for contributors and coding agents working in this repository.
 ## Verification
 - For gallery changes, run `go run ./cmd/frames gallery` from the repository root and inspect the README and image diffs. If PNG bytes differ, compare decoded pixels before attributing a rendering change. See [issue #66](https://github.com/arran4/golang-frame/issues/66).
 - Run `GOWORK=off go test -race ./...` and `GOWORK=off go vet ./...` before opening or updating PRs.
+
+- Apply the relevant [engineering standards](https://arran4.github.io/blog/post/2026/055-suggested-coding-standards-for-repositories-and-agents/) selectively. For generated-file failure tests, use real temporary output directories because OS path and write behavior is the contract; prefer passing explicit output paths to helpers over changing process-wide environment or working directory ([testing rationale](https://arran4.github.io/blog/post/2026/054-stop-rebuilding-xdg-directories-in-go-tests/)).
