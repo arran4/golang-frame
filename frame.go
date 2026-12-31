@@ -219,9 +219,9 @@ func (bm Section5Positioning) Option(f *Frame) {
 }
 
 const (
-	// Section5Zeroed aligns the (0,0) of the replacement image to the top-left of Section 5 (the middle content area).
+	// Section5Zeroed aligns Bounds().Min of the replacement image to the top-left of Section 5 (the middle content area).
 	Section5Zeroed Section5Positioning = iota
-	// Zerod aligns the (0,0) of the replacement image to the top-left of the destination frame.
+	// Zerod aligns Bounds().Min of the replacement image to the top-left of the destination frame.
 	Zerod
 	// PassThrough uses the global coordinates of the destination image, passing them through to the replacement image.
 	PassThrough

@@ -79,9 +79,9 @@ From:
 In sample 4 we replace the contents of the window with our own rather than use section 5 of the image.
 
 There are currently 3 variants of this:
-* Section5Zeroed - Match section 5 starting position with co-ordinates 0, 0
-* Zerod - Match the whole frame's starting position with the co-ordinates 0, 0
-* PassThrough - Pass in the parent windows position
+* Section5Zeroed - Align the replacement image's `Bounds().Min` with the top-left of Section 5.
+* Zerod - Align the replacement image's `Bounds().Min` with the top-left of the destination frame.
+* PassThrough - Sample the replacement image at the original destination coordinates without translation.
 
 ```go
 fr := frame.NewFrame(frdst.Bounds(), base.(SubImagable).SubImage(s2), image.Rect(14, 48, 88, 66), &frame.Section5{Image: s5i}, frame.Section5Zeroed)
@@ -101,8 +101,11 @@ And with the section 5 image:
 
 ![](example/sample4/person.png)
 
-Please note, currently there is no support / consideration for an image with a none 0,0 Rectangle.Min
-position. This might change so ensure your code will handle this. 
+Non-zero image origins are supported. In the two zeroed modes, the replacement
+image's `Bounds().Min` is the source origin, even when it is not `(0, 0)`.
+`PassThrough` intentionally uses the destination coordinates directly instead.
+The base image and destination rectangle may also have non-zero origins; the
+middle rectangle is expressed in the base image's coordinate space.
 
 ### Sample 4: Simple static image
 
