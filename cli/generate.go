@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -73,11 +74,25 @@ func removeGeneratedAssets(dstDir string) error {
 	if err != nil {
 		return err
 	}
+	var generatedFiles []string
 	for _, f := range files {
 		for _, generated := range []string{strings.TrimSuffix(f, ".png") + ".go", f} {
-			if err := os.Remove(generated); err != nil && !os.IsNotExist(err) {
-				return fmt.Errorf("remove generated asset %s: %w", generated, err)
+			info, err := os.Lstat(generated)
+			if os.IsNotExist(err) {
+				continue
 			}
+			if err != nil {
+				return fmt.Errorf("inspect generated asset %s: %w", generated, err)
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("generated asset %s is not a regular file", generated)
+			}
+			generatedFiles = append(generatedFiles, generated)
+		}
+	}
+	for _, generated := range generatedFiles {
+		if err := os.Remove(generated); err != nil && !os.IsNotExist(err) {
+			return fmt.Errorf("remove generated asset %s: %w", generated, err)
 		}
 	}
 	return nil
@@ -85,7 +100,10 @@ func removeGeneratedAssets(dstDir string) error {
 
 // Generate is a subcommand `frames generate` Generates frame assets and go code
 func Generate() error {
-	dstDir := "frames"
+	return generate("frames")
+}
+
+func generate(dstDir string) error {
 	if err := os.MkdirAll(dstDir, 0755); err != nil {
 		return err
 	}
@@ -94,21 +112,23 @@ func Generate() error {
 		return err
 	}
 
-	baseFile, _ := os.Create(filepath.Join(dstDir, "base.go"))
-	_, _ = fmt.Fprintln(baseFile, "package frames")
-	_, _ = fmt.Fprintln(baseFile, "")
-	_, _ = fmt.Fprintln(baseFile, "import \"image\"")
-	_, _ = fmt.Fprintln(baseFile, "")
-	_, _ = fmt.Fprintln(baseFile, "// Definition represents a generated frame asset, including its image and middle geometry.")
-	_, _ = fmt.Fprintln(baseFile, "type Definition struct {")
-	_, _ = fmt.Fprintln(baseFile, "\t// Name is the unique identifier for this frame design and size.")
-	_, _ = fmt.Fprintln(baseFile, "\tName   string")
-	_, _ = fmt.Fprintln(baseFile, "\t// Middle defines the content area within the frame image that will be preserved or stretched.")
-	_, _ = fmt.Fprintln(baseFile, "\tMiddle image.Rectangle")
-	_, _ = fmt.Fprintln(baseFile, "\t// Image contains the base pixel data for the frame border.")
-	_, _ = fmt.Fprintln(baseFile, "\tImage  image.Image")
-	_, _ = fmt.Fprintln(baseFile, "}")
-	_ = baseFile.Close()
+	var baseFile strings.Builder
+	_, _ = fmt.Fprintln(&baseFile, "package frames")
+	_, _ = fmt.Fprintln(&baseFile, "")
+	_, _ = fmt.Fprintln(&baseFile, "import \"image\"")
+	_, _ = fmt.Fprintln(&baseFile, "")
+	_, _ = fmt.Fprintln(&baseFile, "// Definition represents a generated frame asset, including its image and middle geometry.")
+	_, _ = fmt.Fprintln(&baseFile, "type Definition struct {")
+	_, _ = fmt.Fprintln(&baseFile, "\t// Name is the unique identifier for this frame design and size.")
+	_, _ = fmt.Fprintln(&baseFile, "\tName   string")
+	_, _ = fmt.Fprintln(&baseFile, "\t// Middle defines the content area within the frame image that will be preserved or stretched.")
+	_, _ = fmt.Fprintln(&baseFile, "\tMiddle image.Rectangle")
+	_, _ = fmt.Fprintln(&baseFile, "\t// Image contains the base pixel data for the frame border.")
+	_, _ = fmt.Fprintln(&baseFile, "\tImage  image.Image")
+	_, _ = fmt.Fprintln(&baseFile, "}")
+	if err := writeOutputText(filepath.Join(dstDir, "base.go"), baseFile.String()); err != nil {
+		return err
+	}
 
 	variants := []struct {
 		Suffix string
@@ -127,106 +147,108 @@ func Generate() error {
 			name := baseName + variant.Suffix
 
 			filename := name + ".png"
-			f, err := os.Create(filepath.Join(dstDir, filename))
-			if err != nil {
+			if err := writeOutput(filepath.Join(dstDir, filename), func(w io.Writer) error {
+				return png.Encode(w, img)
+			}); err != nil {
 				return err
 			}
-			if err := png.Encode(f, img); err != nil {
-				_ = f.Close()
-				return err
-			}
-			_ = f.Close()
 
 			exportedName := toExportedName(name)
 			allExportedNames = append(allExportedNames, exportedName)
 			goFilename := name + ".go"
 
-			goFile, _ := os.Create(filepath.Join(dstDir, goFilename))
-			_, _ = fmt.Fprintln(goFile, "package frames")
-			_, _ = fmt.Fprintln(goFile, "")
-			_, _ = fmt.Fprintln(goFile, "import (")
-			_, _ = fmt.Fprintln(goFile, "\t_ \"embed\"")
-			_, _ = fmt.Fprintln(goFile, "\t\"image\"")
-			_, _ = fmt.Fprintln(goFile, "\t_ \"image/png\"")
-			_, _ = fmt.Fprintln(goFile, "\t\"bytes\"")
-			_, _ = fmt.Fprintln(goFile, ")")
-			_, _ = fmt.Fprintln(goFile, "")
-			_, _ = fmt.Fprintf(goFile, "//go:embed %s\n", filename)
-			_, _ = fmt.Fprintf(goFile, "var %sPng []byte\n\n", exportedName)
-			_, _ = fmt.Fprintf(goFile, "var %s = &Definition{\n", exportedName)
-			_, _ = fmt.Fprintf(goFile, "\tName: \"%s\",\n", name)
-			_, _ = fmt.Fprintf(goFile, "\tMiddle: image.Rect(%d, %d, %d, %d),\n", middle.Min.X, middle.Min.Y, middle.Max.X, middle.Max.Y)
-			_, _ = fmt.Fprintln(goFile, "}")
-			_, _ = fmt.Fprintln(goFile, "")
-			_, _ = fmt.Fprintln(goFile, "func init() {")
-			_, _ = fmt.Fprintf(goFile, "\timg, _, err := image.Decode(bytes.NewReader(%sPng))\n", exportedName)
-			_, _ = fmt.Fprintln(goFile, "\tif err != nil { panic(err) }")
-			_, _ = fmt.Fprintf(goFile, "\t%s.Image = img\n", exportedName)
-			_, _ = fmt.Fprintln(goFile, "}")
-			_ = goFile.Close()
+			var goFile strings.Builder
+			_, _ = fmt.Fprintln(&goFile, "package frames")
+			_, _ = fmt.Fprintln(&goFile, "")
+			_, _ = fmt.Fprintln(&goFile, "import (")
+			_, _ = fmt.Fprintln(&goFile, "\t_ \"embed\"")
+			_, _ = fmt.Fprintln(&goFile, "\t\"image\"")
+			_, _ = fmt.Fprintln(&goFile, "\t_ \"image/png\"")
+			_, _ = fmt.Fprintln(&goFile, "\t\"bytes\"")
+			_, _ = fmt.Fprintln(&goFile, ")")
+			_, _ = fmt.Fprintln(&goFile, "")
+			_, _ = fmt.Fprintf(&goFile, "//go:embed %s\n", filename)
+			_, _ = fmt.Fprintf(&goFile, "var %sPng []byte\n\n", exportedName)
+			_, _ = fmt.Fprintf(&goFile, "var %s = &Definition{\n", exportedName)
+			_, _ = fmt.Fprintf(&goFile, "\tName: \"%s\",\n", name)
+			_, _ = fmt.Fprintf(&goFile, "\tMiddle: image.Rect(%d, %d, %d, %d),\n", middle.Min.X, middle.Min.Y, middle.Max.X, middle.Max.Y)
+			_, _ = fmt.Fprintln(&goFile, "}")
+			_, _ = fmt.Fprintln(&goFile, "")
+			_, _ = fmt.Fprintln(&goFile, "func init() {")
+			_, _ = fmt.Fprintf(&goFile, "\timg, _, err := image.Decode(bytes.NewReader(%sPng))\n", exportedName)
+			_, _ = fmt.Fprintln(&goFile, "\tif err != nil { panic(err) }")
+			_, _ = fmt.Fprintf(&goFile, "\t%s.Image = img\n", exportedName)
+			_, _ = fmt.Fprintln(&goFile, "}")
+			if err := writeOutputText(filepath.Join(dstDir, goFilename), goFile.String()); err != nil {
+				return err
+			}
 		}
 	}
 
 	sort.Strings(allExportedNames)
-	allFile, _ := os.Create(filepath.Join(dstDir, "all.go"))
-	_, _ = fmt.Fprintln(allFile, "package frames")
-	_, _ = fmt.Fprintln(allFile, "")
-	_, _ = fmt.Fprintln(allFile, "// All contains all generated frame definitions.")
-	_, _ = fmt.Fprintln(allFile, "var All = []*Definition{")
+	var allFile strings.Builder
+	_, _ = fmt.Fprintln(&allFile, "package frames")
+	_, _ = fmt.Fprintln(&allFile, "")
+	_, _ = fmt.Fprintln(&allFile, "// All contains all generated frame definitions.")
+	_, _ = fmt.Fprintln(&allFile, "var All = []*Definition{")
 	for _, en := range allExportedNames {
-		_, _ = fmt.Fprintf(allFile, "\t%s,\n", en)
+		_, _ = fmt.Fprintf(&allFile, "\t%s,\n", en)
 	}
-	_, _ = fmt.Fprintln(allFile, "}")
-	_, _ = fmt.Fprintln(allFile, "")
-	_, _ = fmt.Fprintln(allFile, "// ByName maps frame names to their definitions.")
-	_, _ = fmt.Fprintln(allFile, "var ByName = map[string]*Definition{}")
-	_, _ = fmt.Fprintln(allFile, "")
-	_, _ = fmt.Fprintln(allFile, "func init() {")
-	_, _ = fmt.Fprintln(allFile, "\tfor _, d := range All {")
-	_, _ = fmt.Fprintln(allFile, "\t\tByName[d.Name] = d")
-	_, _ = fmt.Fprintln(allFile, "\t}")
-	_, _ = fmt.Fprintln(allFile, "}")
-	_, _ = fmt.Fprintln(allFile, "")
-	_, _ = fmt.Fprintln(allFile, "// List returns a defensive copy of the All slice.")
-	_, _ = fmt.Fprintln(allFile, "func List() []*Definition {")
-	_, _ = fmt.Fprintln(allFile, "\tret := make([]*Definition, len(All))")
-	_, _ = fmt.Fprintln(allFile, "\tcopy(ret, All)")
-	_, _ = fmt.Fprintln(allFile, "\treturn ret")
-	_, _ = fmt.Fprintln(allFile, "}")
-	_ = allFile.Close()
+	_, _ = fmt.Fprintln(&allFile, "}")
+	_, _ = fmt.Fprintln(&allFile, "")
+	_, _ = fmt.Fprintln(&allFile, "// ByName maps frame names to their definitions.")
+	_, _ = fmt.Fprintln(&allFile, "var ByName = map[string]*Definition{}")
+	_, _ = fmt.Fprintln(&allFile, "")
+	_, _ = fmt.Fprintln(&allFile, "func init() {")
+	_, _ = fmt.Fprintln(&allFile, "\tfor _, d := range All {")
+	_, _ = fmt.Fprintln(&allFile, "\t\tByName[d.Name] = d")
+	_, _ = fmt.Fprintln(&allFile, "\t}")
+	_, _ = fmt.Fprintln(&allFile, "}")
+	_, _ = fmt.Fprintln(&allFile, "")
+	_, _ = fmt.Fprintln(&allFile, "// List returns a defensive copy of the All slice.")
+	_, _ = fmt.Fprintln(&allFile, "func List() []*Definition {")
+	_, _ = fmt.Fprintln(&allFile, "\tret := make([]*Definition, len(All))")
+	_, _ = fmt.Fprintln(&allFile, "\tcopy(ret, All)")
+	_, _ = fmt.Fprintln(&allFile, "\treturn ret")
+	_, _ = fmt.Fprintln(&allFile, "}")
+	if err := writeOutputText(filepath.Join(dstDir, "all.go"), allFile.String()); err != nil {
+		return err
+	}
 
-	testFile, _ := os.Create(filepath.Join(dstDir, "all_test.go"))
-	_, _ = fmt.Fprintln(testFile, "package frames")
-	_, _ = fmt.Fprintln(testFile, "")
-	_, _ = fmt.Fprintln(testFile, "import \"testing\"")
-	_, _ = fmt.Fprintln(testFile, "")
-	_, _ = fmt.Fprintln(testFile, "func TestList(t *testing.T) {")
-	_, _ = fmt.Fprintln(testFile, "\tlist := List()")
-	_, _ = fmt.Fprintln(testFile, "\tif len(list) != len(All) {")
-	_, _ = fmt.Fprintf(testFile, "\t\tt.Errorf(\"List() returned %%d items, expected %%d\", len(list), len(All))\n")
-	_, _ = fmt.Fprintln(testFile, "\t}")
-	_, _ = fmt.Fprintln(testFile, "\t// Verify defensive copy")
-	_, _ = fmt.Fprintln(testFile, "\tif len(list) > 0 {")
-	_, _ = fmt.Fprintln(testFile, "\t\torig := list[0]")
-	_, _ = fmt.Fprintln(testFile, "\t\tlist[0] = nil")
-	_, _ = fmt.Fprintln(testFile, "\t\tif All[0] == nil {")
-	_, _ = fmt.Fprintln(testFile, "\t\t\tt.Errorf(\"List() did not return a defensive copy\")")
-	_, _ = fmt.Fprintln(testFile, "\t\t}")
-	_, _ = fmt.Fprintln(testFile, "\t\tlist[0] = orig // restore")
-	_, _ = fmt.Fprintln(testFile, "\t}")
-	_, _ = fmt.Fprintln(testFile, "}")
-	_, _ = fmt.Fprintln(testFile, "")
-	_, _ = fmt.Fprintln(testFile, "func TestByName(t *testing.T) {")
-	_, _ = fmt.Fprintln(testFile, "\tif len(ByName) != len(All) {")
-	_, _ = fmt.Fprintf(testFile, "\t\tt.Errorf(\"ByName has %%d items, expected %%d\", len(ByName), len(All))\n")
-	_, _ = fmt.Fprintln(testFile, "\t}")
-	_, _ = fmt.Fprintln(testFile, "\tfor _, d := range All {")
-	_, _ = fmt.Fprintln(testFile, "\t\tif ByName[d.Name] != d {")
-	_, _ = fmt.Fprintf(testFile, "\t\t\tt.Errorf(\"ByName[%%s] = %%v, expected %%v\", d.Name, ByName[d.Name], d)\n")
-	_, _ = fmt.Fprintln(testFile, "\t\t}")
-	_, _ = fmt.Fprintln(testFile, "\t}")
-	_, _ = fmt.Fprintln(testFile, "}")
-	_ = testFile.Close()
+	var testFile strings.Builder
+	_, _ = fmt.Fprintln(&testFile, "package frames")
+	_, _ = fmt.Fprintln(&testFile, "")
+	_, _ = fmt.Fprintln(&testFile, "import \"testing\"")
+	_, _ = fmt.Fprintln(&testFile, "")
+	_, _ = fmt.Fprintln(&testFile, "func TestList(t *testing.T) {")
+	_, _ = fmt.Fprintln(&testFile, "\tlist := List()")
+	_, _ = fmt.Fprintln(&testFile, "\tif len(list) != len(All) {")
+	_, _ = fmt.Fprintf(&testFile, "\t\tt.Errorf(\"List() returned %%d items, expected %%d\", len(list), len(All))\n")
+	_, _ = fmt.Fprintln(&testFile, "\t}")
+	_, _ = fmt.Fprintln(&testFile, "\t// Verify defensive copy")
+	_, _ = fmt.Fprintln(&testFile, "\tif len(list) > 0 {")
+	_, _ = fmt.Fprintln(&testFile, "\t\torig := list[0]")
+	_, _ = fmt.Fprintln(&testFile, "\t\tlist[0] = nil")
+	_, _ = fmt.Fprintln(&testFile, "\t\tif All[0] == nil {")
+	_, _ = fmt.Fprintln(&testFile, "\t\t\tt.Errorf(\"List() did not return a defensive copy\")")
+	_, _ = fmt.Fprintln(&testFile, "\t\t}")
+	_, _ = fmt.Fprintln(&testFile, "\t\tlist[0] = orig // restore")
+	_, _ = fmt.Fprintln(&testFile, "\t}")
+	_, _ = fmt.Fprintln(&testFile, "}")
+	_, _ = fmt.Fprintln(&testFile, "")
+	_, _ = fmt.Fprintln(&testFile, "func TestByName(t *testing.T) {")
+	_, _ = fmt.Fprintln(&testFile, "\tif len(ByName) != len(All) {")
+	_, _ = fmt.Fprintf(&testFile, "\t\tt.Errorf(\"ByName has %%d items, expected %%d\", len(ByName), len(All))\n")
+	_, _ = fmt.Fprintln(&testFile, "\t}")
+	_, _ = fmt.Fprintln(&testFile, "\tfor _, d := range All {")
+	_, _ = fmt.Fprintln(&testFile, "\t\tif ByName[d.Name] != d {")
+	_, _ = fmt.Fprintf(&testFile, "\t\t\tt.Errorf(\"ByName[%%s] = %%v, expected %%v\", d.Name, ByName[d.Name], d)\n")
+	_, _ = fmt.Fprintln(&testFile, "\t\t}")
+	_, _ = fmt.Fprintln(&testFile, "\t}")
+	_, _ = fmt.Fprintln(&testFile, "}")
+	if err := writeOutputText(filepath.Join(dstDir, "all_test.go"), testFile.String()); err != nil {
+		return err
+	}
 
 	return nil
 }
