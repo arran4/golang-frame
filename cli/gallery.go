@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
 	"text/template"
@@ -25,7 +26,10 @@ type FrameData struct {
 
 // Gallery is a subcommand `frames gallery` Generates gallery images and readme
 func Gallery() error {
-	dstDir := "images"
+	return gallery("images", "readme.md.tmpl", "readme.md")
+}
+
+func gallery(dstDir, templatePath, readmePath string) error {
 	if err := os.MkdirAll(dstDir, 0755); err != nil {
 		return err
 	}
@@ -53,15 +57,11 @@ func Gallery() error {
 		draw.Draw(dst, rect, fr, rect.Min, draw.Over)
 
 		filename := fmt.Sprintf("gallery_%s.png", def.Name)
-		f, err := os.Create(filepath.Join(dstDir, filename))
-		if err != nil {
+		if err := writeOutput(filepath.Join(dstDir, filename), func(w io.Writer) error {
+			return png.Encode(w, dst)
+		}); err != nil {
 			return err
 		}
-		if err := png.Encode(f, dst); err != nil {
-			_ = f.Close()
-			return err
-		}
-		_ = f.Close()
 
 		exportedName := toExportedName(def.Name)
 
@@ -99,15 +99,11 @@ func Gallery() error {
 				}
 
 				extraFilename := fmt.Sprintf("gallery_%s_extra_%d.png", def.Name, idx)
-				fe, err := os.Create(filepath.Join(dstDir, extraFilename))
-				if err != nil {
+				if err := writeOutput(filepath.Join(dstDir, extraFilename), func(w io.Writer) error {
+					return png.Encode(w, dstExtra)
+				}); err != nil {
 					return err
 				}
-				if err := png.Encode(fe, dstExtra); err != nil {
-					_ = fe.Close()
-					return err
-				}
-				_ = fe.Close()
 			}
 		}
 
@@ -121,16 +117,10 @@ func Gallery() error {
 		})
 	}
 
-	tmpl, err := template.ParseFiles("readme.md.tmpl")
+	tmpl, err := template.ParseFiles(templatePath)
 	if err != nil {
 		return err
 	}
-
-	readmeFile, err := os.Create("readme.md")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = readmeFile.Close() }()
 
 	data := struct {
 		Frames []FrameData
@@ -138,7 +128,9 @@ func Gallery() error {
 		Frames: frameDatas,
 	}
 
-	if err := tmpl.Execute(readmeFile, data); err != nil {
+	if err := writeOutput(readmePath, func(w io.Writer) error {
+		return tmpl.Execute(w, data)
+	}); err != nil {
 		return err
 	}
 
